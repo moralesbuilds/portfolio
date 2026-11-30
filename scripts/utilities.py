@@ -10,7 +10,6 @@ from dotenv import load_dotenv
 load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
 
 default_locale = "en"
-npx_cmd = ["npx"]
 pnpm_cmd = ["pnpm", "--filter", "web", "exec"]
 
 def execute_command(cmd):
@@ -30,7 +29,6 @@ def execute_command(cmd):
     return result
 
 def execute_sql_command(database, sql, settings):
-  start_cmd = npx_cmd if settings.use_npx else pnpm_cmd
   cmd = [
     "wrangler",
     "d1",
@@ -40,7 +38,7 @@ def execute_sql_command(database, sql, settings):
     sql,
     settings.flag
   ]
-  return execute_command(start_cmd + cmd)
+  return execute_command(pnpm_cmd + cmd)
 
 def get_local_flag():
   try:
@@ -52,12 +50,6 @@ def get_local_flag():
       return flag
   except IndexError:
     return "--local"
-
-def get_use_npx():
-  try:
-    return sys.argv[3] == "--npx"
-  except IndexError:
-    return False
 
 def get_required(post, field):
   val = post.metadata.get(field)
@@ -140,7 +132,6 @@ def upload_markdown_file(markdown_file, type, post, settings):
     raise ValueError("A flag is required")
 
   locale = get_locale(post)
-  start_cmd = npx_cmd if settings.use_npx else pnpm_cmd
   cmd = [
     "wrangler",
     "r2",
@@ -151,4 +142,4 @@ def upload_markdown_file(markdown_file, type, post, settings):
     os.path.abspath(markdown_file),
     settings.flag
   ]
-  execute_command(start_cmd + cmd)
+  execute_command(pnpm_cmd + cmd)

@@ -2,7 +2,7 @@ import sys
 import types
 import pytest
 import subprocess
-from utilities import execute_command, get_local_flag, parse_wrangler_json, insert_tags_sql, create_tag_records, get_locale, upload_markdown_file, get_optional, get_required, get_bool, execute_sql_command, get_use_npx
+from utilities import execute_command, get_local_flag, parse_wrangler_json, insert_tags_sql, create_tag_records, get_locale, upload_markdown_file, get_optional, get_required, get_bool, execute_sql_command
 
 def test_execute_command_success(mocker):
   mock_run = mocker.patch("subprocess.run")
@@ -71,29 +71,13 @@ def test_execute_command_fallback_failure_exits(mocker):
 
 def test_execute_sql_command_pnpm(mocker):
   mock_execute_command = mocker.patch("utilities.execute_command", return_value="Done")
-  settings = types.SimpleNamespace(flag="--remote", use_npx=False)
+  settings = types.SimpleNamespace(flag="--remote")
   result = execute_sql_command("examples-db", "INSERT INTO examples (name) VALUES ('example');", settings)
   mock_execute_command.assert_called_once_with([
     "pnpm",
     "--filter",
     "web",
     "exec",
-    "wrangler",
-    "d1",
-    "execute",
-    "examples-db",
-    "--command",
-    "INSERT INTO examples (name) VALUES ('example');",
-    "--remote"
-  ])
-  assert result == "Done"
-
-def test_execute_sql_command_npx(mocker):
-  mock_execute_command = mocker.patch("utilities.execute_command", return_value="Done")
-  settings = types.SimpleNamespace(flag="--remote", use_npx=True)
-  result = execute_sql_command("examples-db", "INSERT INTO examples (name) VALUES ('example');", settings)
-  mock_execute_command.assert_called_once_with([
-    "npx",
     "wrangler",
     "d1",
     "execute",
@@ -123,14 +107,6 @@ def test_get_local_flag_default(mocker):
   mocker.patch.object(sys, "argv", ["main.py", "file.md"])
   result = get_local_flag()
   assert result == "--local"
-
-def test_get_use_npx_present(mocker):
-  mocker.patch.object(sys, "argv", ["main.py", "file.md", "--local", "--npx"])
-  assert get_use_npx() == True
-
-def test_get_use_npx_present(mocker):
-  mocker.patch.object(sys, "argv", ["main.py", "file.md", "--local"])
-  assert get_use_npx() == False
 
 @pytest.mark.parametrize(
   "metadata,expected", [
@@ -328,7 +304,7 @@ def test_create_tag_records_success_no_tag_results(mocker, json):
 
 def test_upload_markdown_file_success_pnpm(mocker):
   post = types.SimpleNamespace(metadata={ "locale": "en", "slug": "test-content" })
-  settings = types.SimpleNamespace(flag="--remote", use_npx=False)
+  settings = types.SimpleNamespace(flag="--remote")
   mock_execute_command = mocker.patch("utilities.execute_command")
   mocker.patch("os.path.abspath", return_value="/a/b/content.md")
 
@@ -338,25 +314,6 @@ def test_upload_markdown_file_success_pnpm(mocker):
     "--filter",
     "web",
     "exec",
-    "wrangler",
-    "r2",
-    "object",
-    "put",
-    "blog-contents/content/en/test-content.md",
-    "--file",
-    "/a/b/content.md",
-    "--remote"
-  ])
-
-def test_upload_markdown_file_success_npx(mocker):
-  post = types.SimpleNamespace(metadata={ "locale": "en", "slug": "test-content" })
-  settings = types.SimpleNamespace(flag="--remote", use_npx=True)
-  mock_execute_command = mocker.patch("utilities.execute_command")
-  mocker.patch("os.path.abspath", return_value="/a/b/content.md")
-
-  upload_markdown_file("b/content.md", "content", post, settings)
-  mock_execute_command.assert_called_once_with([
-    "npx",
     "wrangler",
     "r2",
     "object",

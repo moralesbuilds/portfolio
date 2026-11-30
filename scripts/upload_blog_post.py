@@ -10,7 +10,7 @@ import sys
 import types
 import casefy
 import frontmatter
-from utilities import create_tag_records, get_local_flag, parse_wrangler_json, upload_markdown_file, get_required, get_locale, execute_sql_command, get_use_npx
+from utilities import create_tag_records, get_local_flag, parse_wrangler_json, upload_markdown_file, get_required, get_locale, execute_sql_command
 
 def insert_category_sql(post):
   label = get_required(post, "category")
@@ -70,7 +70,7 @@ if __name__ == "__main__":
     sys.exit(1)
     
   markdown_file = sys.argv[1]
-  settings = types.SimpleNamespace(flag=get_local_flag(), use_npx=get_use_npx())
+  settings = types.SimpleNamespace(flag=get_local_flag())
   
   post = frontmatter.load(markdown_file)
   category_id = create_category_record(post, settings)
