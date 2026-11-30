@@ -2,21 +2,43 @@ import os
 import re
 import sys
 import json
+import shlex
 import casefy
 import subprocess
 from dotenv import load_dotenv
 
 load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
+
 default_locale = "en"
+pnpm_cmd = ["pnpm", "--filter", "web", "exec"]
 
 def execute_command(cmd):
-  result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+  try:
+    result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+  except FileNotFoundError:
+    shell = os.environ.get("SHELL", "bash")
+    result = subprocess.run(
+      [shell, "-ic", shlex.join(cmd)],
+      capture_output=True, text=True, check=False
+    )
   print(result.stdout)
   if result.returncode != 0:
     print(result.stderr)
     sys.exit(result.returncode)
   else:
     return result
+
+def execute_sql_command(database, sql, settings):
+  cmd = [
+    "wrangler",
+    "d1",
+    "execute",
+    database,
+    "--command",
+    sql,
+    settings.flag
+  ]
+  return execute_command(pnpm_cmd + cmd)
 
 def get_local_flag():
   try:
@@ -41,6 +63,16 @@ def get_optional(post, field, default_val=None):
 
 def get_locale(post):
   return get_optional(post, "locale", default_val=default_locale)
+
+def get_bool(post, field):
+  val = post.metadata.get(field)
+  if isinstance(val, bool):
+    return val
+
+  if isinstance(val, str):
+    return val.lower() == "true"
+
+  return False
 
 def parse_wrangler_json(output: str):
   match = re.search(r'(\[|\{)', output)
@@ -72,25 +104,12 @@ def insert_tags_sql(post):
     "RETURNING id;"
   )
   
-def create_tag_records(post, flag):
+def create_tag_records(post, settings):
   sql = insert_tags_sql(post)
-  if sql is None or flag is None:
+  if sql is None or settings.flag is None:
     return None
   
-  cmd = [
-    "pnpm",
-    "--filter",
-    "web",
-    "exec",
-    "wrangler",
-    "d1",
-    "execute",
-    "contents-db",
-    "--command",
-    sql,
-    flag
-  ]
-  result = execute_command(cmd)
+  result = execute_sql_command("contents-db", sql, settings)
   json_result = parse_wrangler_json(result.stdout)
 
   if not isinstance(json_result, list) or len(json_result) == 0:
@@ -102,22 +121,18 @@ def create_tag_records(post, flag):
 
   return [tag['id'] for tag in results]
 
-def upload_markdown_file(markdown_file, type, post, flag):
+def upload_markdown_file(markdown_file, type, post, settings):
   if markdown_file is None:
     raise ValueError("A markdown file is required.")
 
   slug = get_required(post, "slug")
   if type is None:
     raise ValueError("A type is required")
-  if flag is None:
+  if settings.flag is None:
     raise ValueError("A flag is required")
 
   locale = get_locale(post)
   cmd = [
-    "pnpm",
-    "--filter",
-    "web",
-    "exec",
     "wrangler",
     "r2",
     "object",
@@ -125,6 +140,6 @@ def upload_markdown_file(markdown_file, type, post, flag):
     f"blog-contents/{type}/{locale}/{slug}.md",
     "--file",
     os.path.abspath(markdown_file),
-    flag
+    settings.flag
   ]
-  execute_command(cmd)
+  execute_command(pnpm_cmd + cmd)

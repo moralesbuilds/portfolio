@@ -1,25 +1,12 @@
 services:
-  web:
+  workers:
     build:
       context: .
-      dockerfile: Dockerfile.dev
-      target: web
+      dockerfile: docker/workers-e2e/Dockerfile
+      target: e2e
       args:
         - USER_ID=${UID:-1000}
         - GROUP_ID=${GID:-1000}
+    image: portfolio-e2e:latest
     ports:
       - "3000:3000"
-    volumes:
-      - .:/app
-      - global_deps:/app/node_modules
-      - web_deps:/app/apps/web/node_modules
-      - web_next:/app/apps/web/.next
-    environment:
-      - UID=${UID:-1000}
-      - GID=${GID:-1000}
-      - CLOUDFLARE_API_TOKEN=${CLOUDFLARE_API_TOKEN}
-
-volumes:
-  global_deps:
-  web_deps:
-  web_next:

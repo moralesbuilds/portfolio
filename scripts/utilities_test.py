@@ -2,7 +2,7 @@ import sys
 import types
 import pytest
 import subprocess
-from utilities import execute_command, get_local_flag, parse_wrangler_json, insert_tags_sql, create_tag_records, get_locale, upload_markdown_file, get_optional, get_required
+from utilities import execute_command, get_local_flag, parse_wrangler_json, insert_tags_sql, create_tag_records, get_locale, upload_markdown_file, get_optional, get_required, get_bool, execute_sql_command
 
 def test_execute_command_success(mocker):
   mock_run = mocker.patch("subprocess.run")
@@ -34,7 +34,60 @@ def test_execute_command_failed(mocker):
     ["cat", "example.txt"], capture_output=True, text=True, check=False
   )
   mock_exit.assert_called_once_with(1)
-  
+
+def test_execute_command_falls_back_to_interactive_shell(mocker):
+  ok = mocker.MagicMock(spec=subprocess.CompletedProcess, returncode=0, stdout="ok")
+  mock_run = mocker.patch("subprocess.run", side_effect=[FileNotFoundError(), ok])
+  mocker.patch.dict("os.environ", {"SHELL": "/bin/zsh"})
+
+  result = execute_command(["pnpm", "--filter", "web", "exec", "wrangler", "d1", "execute", "db", "--command", "SELECT 'a b';"])
+
+  assert result is ok
+  assert mock_run.call_count == 2
+  mock_run.assert_called_with(
+    ["/bin/zsh", "-ic", "pnpm --filter web exec wrangler d1 execute db --command 'SELECT '\"'\"'a b'\"'\"';'"],
+    capture_output=True, text=True, check=False
+  )
+
+def test_execute_command_fallback_defaults_to_bash(mocker):
+  ok = mocker.MagicMock(spec=subprocess.CompletedProcess, returncode=0, stdout="ok")
+  mock_run = mocker.patch("subprocess.run", side_effect=[FileNotFoundError(), ok])
+  mocker.patch.dict("os.environ", {}, clear=True)
+
+  execute_command(["pnpm", "-v"])
+
+  mock_run.assert_called_with(
+    ["bash", "-ic", "pnpm -v"], capture_output=True, text=True, check=False
+  )
+
+def test_execute_command_fallback_failure_exits(mocker):
+  failed = mocker.MagicMock(spec=subprocess.CompletedProcess, returncode=127, stdout="", stderr="not found")
+  mocker.patch("subprocess.run", side_effect=[FileNotFoundError(), failed])
+  mock_exit = mocker.patch("sys.exit")
+
+  execute_command(["pnpm", "-v"])
+
+  mock_exit.assert_called_once_with(127)
+
+def test_execute_sql_command_pnpm(mocker):
+  mock_execute_command = mocker.patch("utilities.execute_command", return_value="Done")
+  settings = types.SimpleNamespace(flag="--remote")
+  result = execute_sql_command("examples-db", "INSERT INTO examples (name) VALUES ('example');", settings)
+  mock_execute_command.assert_called_once_with([
+    "pnpm",
+    "--filter",
+    "web",
+    "exec",
+    "wrangler",
+    "d1",
+    "execute",
+    "examples-db",
+    "--command",
+    "INSERT INTO examples (name) VALUES ('example');",
+    "--remote"
+  ])
+  assert result == "Done"
+
 @pytest.mark.parametrize(
   "flag", ["--local", "--remote"]
 )
@@ -54,6 +107,25 @@ def test_get_local_flag_default(mocker):
   mocker.patch.object(sys, "argv", ["main.py", "file.md"])
   result = get_local_flag()
   assert result == "--local"
+
+@pytest.mark.parametrize(
+  "metadata,expected", [
+    ({}, False),
+    ({ "field": None }, False),
+    ({ "field": False }, False),
+    ({ "field": True }, True),
+    ({ "field": "False" }, False),
+    ({ "field": "true" }, True),
+    ({ "field": "True" }, True),
+    ({ "field": "truE" }, True),
+    ({ "field": "TRUE" }, True),
+    ({ "field": {} }, False)
+  ] 
+)
+def test_get_bool(metadata, expected):
+  post = types.SimpleNamespace(metadata = metadata)
+  result = get_bool(post, "field")
+  assert result == expected
 
 @pytest.mark.parametrize(
   "metadata", [{}, { "locale": None }]
@@ -191,9 +263,10 @@ def test_insert_tags_sql_success(mocker):
 
 def test_create_tag_records_no_sql(mocker):
   post = types.SimpleNamespace(metadata = {})
+  settings = types.SimpleNamespace(flag = "--flag")
   mocker.patch("utilities.insert_tags_sql", return_value=None)
 
-  result = create_tag_records(post, "--flag")
+  result = create_tag_records(post, settings)
   assert result is None
 
 def test_create_tag_records_no_flag(mocker):
@@ -204,26 +277,16 @@ def test_create_tag_records_no_flag(mocker):
   assert result is None
 
 def test_create_tag_records_success(mocker):
-  post = types.SimpleNamespace(metadata = {})
   mocker.patch("utilities.insert_tags_sql", return_value="INSERT INTO tags (name) VALUES ('Test') RETURNING id;")
-  mock_execute_command = mocker.patch("utilities.execute_command")
+  mock_execute_sql_command = mocker.patch("utilities.execute_sql_command")
   mocker.patch("utilities.parse_wrangler_json", return_value=[{ "results": [{"id": 1}] }])
 
-  result = create_tag_records(post, "--local")
+  post = types.SimpleNamespace(metadata = {})
+  settings = types.SimpleNamespace(flag="--local")
+  result = create_tag_records(post, settings)
+
   assert result == [1], "The Id lists are not equal"
-  mock_execute_command.assert_called_once_with([
-    "pnpm",
-    "--filter",
-    "web",
-    "exec",
-    "wrangler",
-    "d1",
-    "execute",
-    "contents-db",
-    "--command",
-    "INSERT INTO tags (name) VALUES ('Test') RETURNING id;",
-    "--local"
-  ])
+  mock_execute_sql_command.assert_called_once_with("contents-db", "INSERT INTO tags (name) VALUES ('Test') RETURNING id;", settings)
 
 @pytest.mark.parametrize(
   "json", [[], None, {}, [{"results": None}], [{"results": []}], [{"results": {}}]]
@@ -231,31 +294,21 @@ def test_create_tag_records_success(mocker):
 def test_create_tag_records_success_no_tag_results(mocker, json):
   post = types.SimpleNamespace(metadata = {})
   mocker.patch("utilities.insert_tags_sql", return_value="INSERT INTO tags (name) VALUES ('Test') RETURNING id;")
-  mock_execute_command = mocker.patch("utilities.execute_command")
+  mock_execute_command = mocker.patch("utilities.execute_sql_command")
   mocker.patch("utilities.parse_wrangler_json", return_value=json)
+  settings = types.SimpleNamespace(flag="--local")
 
-  result = create_tag_records(post, "--local")
+  result = create_tag_records(post, settings)
   assert result is None
-  mock_execute_command.assert_called_once_with([
-    "pnpm",
-    "--filter",
-    "web",
-    "exec",
-    "wrangler",
-    "d1",
-    "execute",
-    "contents-db",
-    "--command",
-    "INSERT INTO tags (name) VALUES ('Test') RETURNING id;",
-    "--local"
-  ])
+  mock_execute_command.assert_called_once_with("contents-db", "INSERT INTO tags (name) VALUES ('Test') RETURNING id;", settings)
 
-def test_upload_markdown_file_success(mocker):
-  post = types.SimpleNamespace(metadata = { "locale": "en", "slug": "test-content" })
+def test_upload_markdown_file_success_pnpm(mocker):
+  post = types.SimpleNamespace(metadata={ "locale": "en", "slug": "test-content" })
+  settings = types.SimpleNamespace(flag="--remote")
   mock_execute_command = mocker.patch("utilities.execute_command")
   mocker.patch("os.path.abspath", return_value="/a/b/content.md")
 
-  upload_markdown_file("b/content.md", "content", post, "--remote")
+  upload_markdown_file("b/content.md", "content", post, settings)
   mock_execute_command.assert_called_once_with([
     "pnpm",
     "--filter",
@@ -279,9 +332,10 @@ def test_upload_markdown_file_success(mocker):
 def test_upload_markdown_file_missing_params(mocker, markdown_file, type, flag, error):
   post = types.SimpleNamespace(metadata = { "locale": "en", "slug": "test-content" })
   mock_execute_command = mocker.patch("utilities.execute_command")
+  settings = types.SimpleNamespace(flag=flag)
 
   with pytest.raises(ValueError, match=error):
-    upload_markdown_file(markdown_file, type, post, flag)
+    upload_markdown_file(markdown_file, type, post, settings)
   mock_execute_command.assert_not_called()
 
 @pytest.mark.parametrize("metadata", [
@@ -289,9 +343,10 @@ def test_upload_markdown_file_missing_params(mocker, markdown_file, type, flag, 
   { "locale": "en" },
 ])
 def test_upload_markdown_file_missing_slug(mocker, metadata):
-  post = types.SimpleNamespace(metadata = metadata)
+  post = types.SimpleNamespace(metadata=metadata)
+  settings = types.SimpleNamespace(flag="--remote")
   mock_execute_command = mocker.patch("utilities.execute_command")
 
   with pytest.raises(ValueError, match="The field slug is required."):
-    upload_markdown_file("b/content.md", "content", post, "--remote")
+    upload_markdown_file("b/content.md", "content", post, settings)
   mock_execute_command.assert_not_called()
