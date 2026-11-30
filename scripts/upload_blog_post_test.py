@@ -69,7 +69,7 @@ def test_create_blog_post_record_success(mocker):
   post = types.SimpleNamespace(metadata = {})
   settings = types.SimpleNamespace(flag="--flag")
 
-  result = create_blog_post_record(post, settings)
+  result = create_blog_post_record(post, 10, settings)
 
   execute_sql_command_mock.assert_called_once_with("contents-db", "INSERT INTO blog_posts (name) VALUES ('example') RETURNING id;", settings)
   parse_mock.assert_called_once_with("The result, trust me!")
@@ -83,7 +83,7 @@ def test_insert_blog_post_tag_sql_success():
     "ON CONFLICT (blog_post_id, tag_id) DO NOTHING;"
   )
 
-def test_create_blog_post_record_success(mocker):
+def test_create_blog_post_tag_records_success(mocker):
   mocker.patch("upload_blog_post.insert_blog_post_tag_sql", return_value="INSERT INTO blog_post_tags (blog_post_id, tag_id) VALUES (100, 10);")
   execute_sql_command_mock = mocker.patch("upload_blog_post.execute_sql_command", return_value=types.SimpleNamespace(stdout="The result, trust me!"))
   post = types.SimpleNamespace(metadata = {})

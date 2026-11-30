@@ -63,11 +63,12 @@ def test_insert_project_tag_sql_success():
 def test_create_project_tag_records(mocker):
   mocker.patch("upload_project.insert_project_tag_sql", return_value="INSERT INTO project_tags (project_id, tag_id) VALUES (1, 1);")
   execute_sql_command_mock = mocker.patch("upload_project.execute_sql_command", return_value=types.SimpleNamespace(stdout="The result, trust me!"))
-  post = types.SimpleNamespace(metadata = {})
+  post = types.SimpleNamespace(metadata={})
+  settings = types.SimpleNamespace(flag="--local")
 
-  create_project_tag_records(1, [1], "--local")
+  create_project_tag_records(1, [1], settings)
 
-  execute_sql_command_mock.assert_called_once_with("contents-db", "INSERT INTO project_tags (project_id, tag_id) VALUES (1, 1);", "--local")
+  execute_sql_command_mock.assert_called_once_with("contents-db", "INSERT INTO project_tags (project_id, tag_id) VALUES (1, 1);", settings)
 
 def test_insert_project_metrics_sql_no_metrics():
   post = types.SimpleNamespace(metadata = { "name": "example" })

@@ -66,7 +66,7 @@ def create_blog_post_tag_records(blog_post_id, tag_ids, settings):
   
 if __name__ == "__main__":
   if len(sys.argv) < 2:
-    print("Usage: python scripts/upload_blog_post.py <blog post file path> <--local | --remote> [--npx]")
+    print("Usage: python scripts/upload_blog_post.py <blog post file path> <--local | --remote>")
     sys.exit(1)
     
   markdown_file = sys.argv[1]
